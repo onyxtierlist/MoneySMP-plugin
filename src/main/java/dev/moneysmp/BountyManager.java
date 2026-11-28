@@ -2,6 +2,7 @@ package dev.moneysmp;
 
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -38,6 +39,7 @@ public final class BountyManager {
             owner.sendMessage("§cYou do not have enough money for that bounty.");
             return;
         }
+        String snapshot = data.saveToString();
         int id = data.getInt("next-id", 1);
         data.set("next-id", id + 1);
         String path = "bounties." + id;
@@ -47,7 +49,12 @@ public final class BountyManager {
         data.set(path + ".target-name", target.getName());
         data.set(path + ".amount", amountCents);
         data.set(path + ".created", System.currentTimeMillis());
-        save();
+        if (!save()) {
+            restore(snapshot);
+            if (!economy.deposit(owner.getUniqueId(), amountCents)) plugin.getLogger().severe("CRITICAL: failed to refund bounty placement for " + owner.getUniqueId());
+            owner.sendMessage("§cCould not save the bounty; your money refund was attempted.");
+            return;
+        }
         owner.sendMessage("§aPlaced bounty #" + id + " of §6$" + EconomyManager.format(amountCents)
                 + " §aon " + target.getName() + ".");
         target.sendMessage("§eA bounty has been placed on you!");
@@ -58,9 +65,11 @@ public final class BountyManager {
         if (!data.isConfigurationSection(path)
                 || !owner.getUniqueId().toString().equals(data.getString(path + ".owner"))) return false;
         long amount = data.getLong(path + ".amount", -1L);
-        if (amount <= 0L || !economy.deposit(owner.getUniqueId(), amount)) return false;
+        if (amount <= 0L) return false;
+        String snapshot = data.saveToString();
         data.set(path, null);
-        save();
+        if (!save()) { restore(snapshot); return false; }
+        if (!economy.deposit(owner.getUniqueId(), amount)) { restore(snapshot); if (!save()) plugin.getLogger().severe("CRITICAL: could not restore cancelled bounty #" + id); return false; }
         owner.sendMessage("§aBounty #" + id + " cancelled. $"
                 + EconomyManager.format(amount) + " was refunded.");
         return true;
@@ -82,6 +91,7 @@ public final class BountyManager {
     public void claim(Player killer, Player target) {
         ConfigurationSection section = data.getConfigurationSection("bounties");
         if (section == null) return;
+        String snapshot = data.saveToString();
         List<String> ids = new ArrayList<>(section.getKeys(false));
         long total = 0L;
         int count = 0;
@@ -90,24 +100,39 @@ public final class BountyManager {
             if (!target.getUniqueId().toString().equals(data.getString(path + ".target"))) continue;
             if (killer.getUniqueId().toString().equals(data.getString(path + ".owner"))) continue;
             long amount = data.getLong(path + ".amount", -1L);
+            if (amount <= 0L) continue;
             long payout = economy.applyRewardMultiplier(amount);
-            if (amount <= 0L || !economy.deposit(killer.getUniqueId(), payout)) continue;
-            total = total > Long.MAX_VALUE - payout ? Long.MAX_VALUE : total + payout;
+            if (payout <= 0L || total > Long.MAX_VALUE - payout) {
+                plugin.getLogger().warning("Skipping invalid or overflowing bounty #" + id);
+                continue;
+            }
+            total += payout;
             count++;
             data.set(path, null);
         }
-        if (count > 0) {
-            save();
-            killer.sendMessage("§aYou claimed " + count + " bounty/bounties for §6$"
-                    + EconomyManager.format(total) + "§a!");
+        if (count == 0) return;
+        if (!save()) {
+            restore(snapshot);
+            plugin.getLogger().severe("Could not save claimed bounties; no payout was issued.");
+            return;
         }
+        if (!economy.deposit(killer.getUniqueId(), total)) {
+            restore(snapshot);
+            if (!save()) plugin.getLogger().severe("CRITICAL: could not restore bounties after failed payout.");
+            killer.sendMessage("§cBounty payout failed; the bounties remain active.");
+            return;
+        }
+        killer.sendMessage("§aYou claimed " + count + " bounty/bounties for §6$"
+                + EconomyManager.format(total) + "§a!");
     }
 
-    private void save() {
-        try {
-            data.save(file);
-        } catch (IOException exception) {
-            plugin.getLogger().severe("Could not save bounties.yml: " + exception.getMessage());
-        }
+    private boolean save() {
+        try { data.save(file); return true; }
+        catch (IOException exception) { plugin.getLogger().severe("Could not save bounties.yml: " + exception.getMessage()); return false; }
+    }
+
+    private void restore(String snapshot) {
+        try { data.loadFromString(snapshot); }
+        catch (InvalidConfigurationException exception) { plugin.getLogger().severe("Could not restore bounty data: " + exception.getMessage()); }
     }
 }

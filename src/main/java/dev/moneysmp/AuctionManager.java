@@ -5,6 +5,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -35,13 +36,14 @@ public final class AuctionManager {
   if(ownedCount(seller.getUniqueId())>=max){seller.sendMessage("§cYou have reached your listing limit ("+max+").");return false;}
   ItemStack hand=seller.getInventory().getItemInMainHand();
   if(hand.getType().isAir()||hand.getAmount()<amount){seller.sendMessage("§cYou don't have that many items in your hand.");return false;}
+  String snapshot=data.saveToString();
   int id=data.getInt("next-id",1);data.set("next-id",id+1);
   ItemStack listed=hand.clone();listed.setAmount(amount);hand.setAmount(hand.getAmount()-amount);
   String p="listings."+id;
   data.set(p+".seller",seller.getUniqueId().toString());data.set(p+".seller-name",seller.getName());
   data.set(p+".price",price);data.set(p+".item",listed);data.set(p+".created",System.currentTimeMillis());
   Location loc=seller.getLocation();data.set(p+".world",loc.getWorld().getName());data.set(p+".x",loc.getX());data.set(p+".y",loc.getY());data.set(p+".z",loc.getZ());
-  save();seller.sendMessage("§aListed "+amount+"x "+listed.getType().name().toLowerCase().replace('_',' ')+" as #"+id+" for $"+EconomyManager.format(price)+".");return true;
+  if(!save()){restore(snapshot);hand.setAmount(hand.getAmount()+amount);seller.sendMessage("§cCould not save the listing; your items were kept.");return false;}seller.sendMessage("§aListed "+amount+"x "+listed.getType().name().toLowerCase().replace('_',' ')+" as #"+id+" for $"+EconomyManager.format(price)+".");return true;
  }
  public int ownedCount(UUID owner){
   ConfigurationSection s=data.getConfigurationSection("listings");if(s==null)return 0;int n=0;
@@ -54,7 +56,7 @@ public final class AuctionManager {
  }
  public boolean cancel(Player player,int id){
   String p="listings."+id;if(!data.isConfigurationSection(p)||!player.getUniqueId().toString().equals(data.getString(p+".seller")))return false;
-  ItemStack item=data.getItemStack(p+".item");data.set(p,null);save();returnItem(player,item);player.sendMessage("§aAuction #"+id+" cancelled; your item was returned.");return true;
+  ItemStack item=data.getItemStack(p+".item");String snapshot=data.saveToString();data.set(p,null);if(!save()){restore(snapshot);player.sendMessage("§cCould not save the cancellation; nothing changed.");return false;}returnItem(player,item);player.sendMessage("§aAuction #"+id+" cancelled; your item was returned.");return true;
  }
  public void open(Player player){
   AuctionHolder holder=new AuctionHolder();Inventory inv=Bukkit.createInventory(holder,54,Component.text("Auction House"));holder.setInventory(inv);
@@ -77,9 +79,8 @@ public final class AuctionManager {
   ItemStack item=data.getItemStack(p+".item");long price=data.getLong(p+".price",-1);
   if(item==null||item.getType().isAir()||price<=0){buyer.sendMessage("§cThat listing is invalid.");return;}
   if(!canFit(buyer,item)){buyer.sendMessage("§cYour inventory does not have enough room.");return;}
-  if(!economy.withdraw(buyer.getUniqueId(),price)){buyer.sendMessage("§cInsufficient funds. Price: $"+EconomyManager.format(price));return;}
-  if(!economy.deposit(seller,price)){economy.deposit(buyer.getUniqueId(),price);buyer.sendMessage("§cSeller cannot receive payment; purchase cancelled.");return;}
-  String sellerName=data.getString(p+".seller-name","A player");data.set(p,null);save();
+  if(!economy.transfer(buyer.getUniqueId(),seller,price)){buyer.sendMessage("§cPayment could not be completed; check your balance and try again.");return;}
+  String sellerName=data.getString(p+".seller-name","A player");String snapshot=data.saveToString();data.set(p,null);if(!save()){restore(snapshot);if(!economy.transfer(seller,buyer.getUniqueId(),price))plugin.getLogger().severe("CRITICAL: auction rollback failed for listing #"+id);buyer.sendMessage("§cCould not save the purchase; payment was rolled back.");return;}
   buyer.getInventory().addItem(item);buyer.sendMessage("§aPurchased "+item.getAmount()+"x "+itemName(item)+" for $"+EconomyManager.format(price)+".");
   Player online=Bukkit.getPlayer(seller);if(online!=null)online.sendMessage("§aYour auction #"+id+" sold for $"+EconomyManager.format(price)+".");
  }
@@ -108,5 +109,6 @@ public final class AuctionManager {
   }return false;
  }
  private static String itemName(ItemStack item){return item==null?"item":item.getType().name().toLowerCase().replace('_',' ');}
- private void save(){try{data.save(file);}catch(IOException ex){plugin.getLogger().severe("Could not save auctions.yml: "+ex.getMessage());}}
+ private boolean save(){try{data.save(file);return true;}catch(IOException ex){plugin.getLogger().severe("Could not save auctions.yml: "+ex.getMessage());return false;}}
+ private void restore(String snapshot){try{data.loadFromString(snapshot);}catch(InvalidConfigurationException ex){plugin.getLogger().severe("Could not restore auction data: "+ex.getMessage());}}
 }
