@@ -33,6 +33,8 @@ A Paper 1.21.11 plugin inspired by Money SMP. Requires Java 21.
 24. **Season team points** — `/season points`, `/season top`, admin `award|set|reset`.
 25. **Timed season finale** — `/finale start [seconds]`, `/finale status`, `/finale results`, `/finale stop`. The finale records starting standings, runs for a configurable duration, then announces the team(s) with the highest season points. Default duration is 30 minutes; allowed range is 30 seconds to 24 hours. Finale state and timestamps are stored in `finale.yml`.
 
+26. **Season monuments** — admins place objectives with `/monument set <name>`; teams capture them by standing uncontested nearby. Holding a monument awards configurable season points over time. Use `/monument list`, `/monument status <name>`, and admin `/monument remove <name>`. Settings are under `monuments.*` in config.yml; ownership persists in `monuments.yml`.
+
 ## Random events currently implemented
 
 - Slippery (speed/jump effects), Healthy (maximum health increase), Anonymous (invisibility), Double Dough (bounty payout multiplier), Miner's Haven (ore drops), Exhausted (Slowness), Forbidden Fruit (golden apple leaf drops), Vulnerable (reduced maximum health), Ultra Hardcore (no natural saturation regeneration), Shieldless (shield interaction cancellation), Shopping Spree (Hero of the Village), and Stubby Legs (increased fall damage).
@@ -48,4 +50,4 @@ The reference list mentions additional client-dependent or not-yet-verified even
 
 ## Build
 
-Run `mvn clean package`. Output: `target/money-smp-1.9.0.jar`.
+Run `mvn clean package`. Output: `target/money-smp-1.10.0.jar`.

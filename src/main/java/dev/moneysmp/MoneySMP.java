@@ -132,6 +132,13 @@ public final class MoneySMP extends JavaPlugin {
         getCommand("season").setExecutor(season);
         getCommand("season").setTabCompleter(season);
 
+        MonumentManager monuments = new MonumentManager(this, teams, seasonPoints);
+        MonumentCommand monument = new MonumentCommand(monuments);
+        if (getCommand("monument") == null) { disableForMissingCommand("monument"); return; }
+        getCommand("monument").setExecutor(monument);
+        getCommand("monument").setTabCompleter(monument);
+        getServer().getScheduler().runTaskTimer(this, monuments::tick, 20L, 20L);
+
         FinaleManager finaleManager = new FinaleManager(this, seasonPoints);
         FinaleCommand finale = new FinaleCommand(finaleManager);
         if (getCommand("finale") == null) { disableForMissingCommand("finale"); return; }
@@ -139,7 +146,7 @@ public final class MoneySMP extends JavaPlugin {
         getCommand("finale").setTabCompleter(finale);
 
         getServer().getPluginManager().registerEvents(new PlayerJoinListener(economyManager), this);
-        getLogger().info("MoneySMP enabled. Features 001-025 loaded.");
+        getLogger().info("MoneySMP enabled. Features 001-026 loaded.");
     }
 
     private void disableForMissingCommand(String command) {

@@ -1,5 +1,5 @@
 name: MoneySMP
-version: 1.9.0
+version: 1.10.0
 main: dev.moneysmp.MoneySMP
 api-version: '1.21.11'
 author: Onyx Tier List
@@ -27,6 +27,7 @@ commands:
   ctf: {description: Manage the Capture the Flag team event., usage: /ctf <set|start|status|stop>}
   season: {description: View and manage season team points., usage: /season <top|points|award|set|reset>}
   finale: {description: Manage the timed season finale., usage: /finale <status|results|start|stop>}
+  monument: {description: Capture and hold season monuments for team points., usage: /monument <list|status|set|remove>}
 permissions:
   moneysmp.balance: {description: Allows a player to view their balance., default: true}
   moneysmp.pay: {description: Allows a player to send money to another player., default: true}

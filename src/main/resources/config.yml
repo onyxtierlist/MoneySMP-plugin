@@ -64,3 +64,10 @@ random-events:
   automatic: false
   interval-minutes: 120
   duration-seconds: 120
+
+# Season monument objectives. Teams capture by standing uncontested in the radius.
+monuments:
+  radius: 7
+  capture-seconds: 45
+  reward-interval-seconds: 180
+  reward-points: 5
