@@ -94,12 +94,14 @@ public final class MonumentManager {
             if (present.size() != 1) {
                 captureTicks.remove(key);
                 capturingTeams.remove(key);
+                rewardTicks.put(key, 0);
                 continue;
             }
 
             String presentTeam = present.iterator().next();
             String owner = data.getString("monuments." + key + ".owner");
             if (owner == null || !owner.equalsIgnoreCase(presentTeam)) {
+                rewardTicks.put(key, 0);
                 if (!presentTeam.equalsIgnoreCase(capturingTeams.getOrDefault(key, ""))) {
                     capturingTeams.put(key, presentTeam);
                     captureTicks.put(key, 0);
@@ -113,21 +115,26 @@ public final class MonumentManager {
                         rewardTicks.put(key, 0);
                         Bukkit.broadcastMessage("§d[Monuments] §b" + presentTeam + " §fclaimed §e"
                                 + data.getString("monuments." + key + ".name", key) + "§f!");
+                    } else {
+                        data.set("monuments." + key + ".owner", owner);
+                        captureTicks.remove(key);
+                        capturingTeams.remove(key);
                     }
                 }
                 continue;
             }
 
-            int elapsed = rewardTicks.merge(key, 1, Integer::sum);
+            int elapsed = rewardTicks.getOrDefault(key, 0) + 1;
             if (elapsed >= rewardIntervalSeconds) {
-                rewardTicks.put(key, 0);
                 if (seasonPoints.award(owner, rewardPoints)) {
+                    rewardTicks.put(key, 0);
                     Bukkit.broadcastMessage("§d[Monuments] §b" + owner + " §fearned §e" + rewardPoints
                             + " season points §ffor holding §e" + data.getString("monuments." + key + ".name", key) + "§f.");
                 } else {
-                    plugin.getLogger().warning("Could not award monument points for " + key + " to " + owner + ".");
+                    rewardTicks.put(key, rewardIntervalSeconds - 1);
+                    plugin.getLogger().warning("Could not award monument points for " + key + " to " + owner + "; will retry.");
                 }
-            }
+            } else rewardTicks.put(key, elapsed);
         }
     }
 
