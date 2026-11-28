@@ -6,6 +6,7 @@ import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -43,21 +44,22 @@ public final class PlayerShopManager {
  }
  public boolean create(Block block, Player owner, long initialPrice) {
   if (!(block.getState() instanceof Chest) || initialPrice<=0 || isShop(block)) return false;
+  String snapshot=data.saveToString();
   String path="shops."+id(block);
   data.set(path+".owner",owner.getUniqueId().toString());
   data.set(path+".world",block.getWorld().getName());
   data.set(path+".x",block.getX()); data.set(path+".y",block.getY()); data.set(path+".z",block.getZ());
   data.set(path+".prices."+owner.getInventory().getItemInMainHand().getType().name(),initialPrice);
-  save();
+  if(!save()){restore(snapshot);return false;}
   return true;
  }
  public boolean remove(Block block, Player owner) {
   if(!isOwner(block,owner.getUniqueId())) return false;
-  data.set("shops."+id(block),null); save(); return true;
+  String snapshot=data.saveToString();data.set("shops."+id(block),null);if(!save()){restore(snapshot);return false;}return true;
  }
  public boolean setPrice(Block block, Player owner, Material material, long price) {
   if(!isOwner(block,owner.getUniqueId()) || material==Material.AIR || price<=0) return false;
-  data.set("shops."+id(block)+".prices."+material.name(),price); save(); return true;
+  String snapshot=data.saveToString();data.set("shops."+id(block)+".prices."+material.name(),price);if(!save()){restore(snapshot);return false;}return true;
  }
  public List<String> listOwned(UUID owner) {
   List<String> result=new ArrayList<>();
@@ -146,9 +148,10 @@ public final class PlayerShopManager {
   }
   return out.toString();
  }
- private void save(){
-  try{data.save(file);}catch(IOException ex){plugin.getLogger().severe("Could not save player-shops.yml: "+ex.getMessage());}
+ private boolean save(){
+  try{data.save(file);return true;}catch(IOException ex){plugin.getLogger().severe("Could not save player-shops.yml: "+ex.getMessage());return false;}
  }
+ private void restore(String snapshot){try{data.loadFromString(snapshot);}catch(InvalidConfigurationException ex){plugin.getLogger().severe("Could not restore player shop data: "+ex.getMessage());}}
  public static long parsePrice(String input){
   try{
    BigDecimal amount=new BigDecimal(input);
