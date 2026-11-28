@@ -6,8 +6,10 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.player.PlayerFishEvent.State;
@@ -19,12 +21,18 @@ public final class JobListener implements Listener {
         this.jobs = jobs;
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        if (JobsManager.isOre(event.getBlockPlaced().getType())) jobs.markPlacedOre(event.getBlockPlaced());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
         Player player = event.getPlayer();
         Material type = event.getBlock().getType();
-        if (jobs.hasJob(player, JobsManager.Job.MINER) && JobsManager.isOre(type)) {
-            jobs.reward(player, "ore");
+        if (JobsManager.isOre(type)) {
+            if (jobs.consumePlacedOre(event.getBlock())) return;
+            if (jobs.hasJob(player, JobsManager.Job.MINER)) jobs.reward(player, "ore");
             return;
         }
         if (!jobs.hasJob(player, JobsManager.Job.FARMER)) return;
@@ -32,26 +40,19 @@ public final class JobListener implements Listener {
         if (ageable.getAge() < ageable.getMaximumAge()) return;
         if (type == Material.WHEAT || type == Material.CARROTS || type == Material.POTATOES
                 || type == Material.BEETROOTS || type == Material.NETHER_WART
-                || type == Material.COCOA || type == Material.SWEET_BERRY_BUSH) {
-            jobs.reward(player, "crop");
-        }
+                || type == Material.COCOA || type == Material.SWEET_BERRY_BUSH) jobs.reward(player, "crop");
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onMobDeath(EntityDeathEvent event) {
         Player killer = event.getEntity().getKiller();
         Entity entity = event.getEntity();
-        if (killer != null && entity instanceof Monster && jobs.hasJob(killer, JobsManager.Job.HUNTER)) {
-            jobs.reward(killer, "mob");
-        }
+        if (killer != null && entity instanceof Monster && jobs.hasJob(killer, JobsManager.Job.HUNTER)) jobs.reward(killer, "mob");
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onFish(PlayerFishEvent event) {
-        if (event.getState() == State.CAUGHT_FISH && event.getCaught() != null
-                && event.getCaught() instanceof org.bukkit.entity.Item
-                && jobs.hasJob(event.getPlayer(), JobsManager.Job.FISHER)) {
-            jobs.reward(event.getPlayer(), "fish");
-        }
+        if (event.getState() == State.CAUGHT_FISH && event.getCaught() instanceof org.bukkit.entity.Item
+                && jobs.hasJob(event.getPlayer(), JobsManager.Job.FISHER)) jobs.reward(event.getPlayer(), "fish");
     }
 }

@@ -37,28 +37,36 @@ public final class TeamManager {
     public synchronized boolean join(UUID player, String requested) {
         String team = findTeam(requested);
         if (team == null || getTeam(player) != null) return false;
-        List<String> members = data.getStringList("teams." + team + ".members");
+        List<String> members = new ArrayList<>(data.getStringList("teams." + team + ".members"));
         if (members.contains(player.toString())) return false;
+        String oldLeader = data.getString("teams." + team + ".leader");
         members.add(player.toString());
         data.set("teams." + team + ".members", members);
         data.set("players." + player, team);
-        if (data.getString("teams." + team + ".leader") == null) data.set("teams." + team + ".leader", player.toString());
-        save();
-        return true;
+        if (oldLeader == null) data.set("teams." + team + ".leader", player.toString());
+        if (save()) return true;
+        members.remove(player.toString());
+        data.set("teams." + team + ".members", members);
+        data.set("players." + player, null);
+        data.set("teams." + team + ".leader", oldLeader);
+        return false;
     }
 
     public synchronized boolean leave(UUID player) {
         String team = getTeam(player);
         if (team == null) return false;
-        List<String> members = data.getStringList("teams." + team + ".members");
+        List<String> previousMembers = new ArrayList<>(data.getStringList("teams." + team + ".members"));
+        String previousLeader = data.getString("teams." + team + ".leader");
+        List<String> members = new ArrayList<>(previousMembers);
         members.remove(player.toString());
         data.set("teams." + team + ".members", members);
         data.set("players." + player, null);
-        if (player.toString().equals(data.getString("teams." + team + ".leader"))) {
-            data.set("teams." + team + ".leader", members.isEmpty() ? null : members.get(0));
-        }
-        save();
-        return true;
+        if (player.toString().equals(previousLeader)) data.set("teams." + team + ".leader", members.isEmpty() ? null : members.get(0));
+        if (save()) return true;
+        data.set("teams." + team + ".members", previousMembers);
+        data.set("players." + player, team);
+        data.set("teams." + team + ".leader", previousLeader);
+        return false;
     }
 
     public synchronized List<UUID> getMembers(String team) {
@@ -90,14 +98,19 @@ public final class TeamManager {
         long balance = getBalance(canonical);
         if (balance > Long.MAX_VALUE - cents) return false;
         data.set("teams." + canonical + ".balance", balance + cents);
-        return save();
+        if (save()) return true;
+        data.set("teams." + canonical + ".balance", balance);
+        return false;
     }
 
     public synchronized boolean withdraw(String team, long cents) {
         String canonical = findTeam(team);
-        if (canonical == null || cents <= 0 || getBalance(canonical) < cents) return false;
-        data.set("teams." + canonical + ".balance", getBalance(canonical) - cents);
-        return save();
+        long balance = canonical == null ? 0L : getBalance(canonical);
+        if (canonical == null || cents <= 0 || balance < cents) return false;
+        data.set("teams." + canonical + ".balance", balance - cents);
+        if (save()) return true;
+        data.set("teams." + canonical + ".balance", balance);
+        return false;
     }
 
     private String findTeam(String requested) {

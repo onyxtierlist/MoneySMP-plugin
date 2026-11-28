@@ -26,7 +26,7 @@ public final class DailyRewardManager {
         this.rewardCents = parseConfiguredReward(plugin.getConfig().getString("daily-reward", "50.00"));
     }
 
-    public void claim(Player player) {
+    public synchronized void claim(Player player) {
         UUID id = player.getUniqueId();
         long now = System.currentTimeMillis();
         long last = data.getLong(id.toString(), 0L);
@@ -39,32 +39,34 @@ public final class DailyRewardManager {
             player.sendMessage("§cThe daily reward is not configured correctly. Contact an administrator.");
             return;
         }
+
+        // Persist the claim first so a failed file write can never grant repeat payouts.
+        data.set(id.toString(), now);
+        if (!save()) {
+            data.set(id.toString(), last);
+            player.sendMessage("§cCould not save your daily claim. No reward was paid.");
+            return;
+        }
         if (!economy.deposit(id, rewardCents)) {
+            data.set(id.toString(), last);
+            if (!save()) plugin.getLogger().severe("Could not roll back failed daily claim for " + id + ".");
             player.sendMessage("§cCould not deposit your daily reward. Please contact an administrator.");
             return;
         }
-        data.set(id.toString(), now);
-        save();
         player.sendMessage("§aDaily reward claimed: §6$" + EconomyManager.format(rewardCents) + "§a!");
     }
 
-    public void status(Player player) {
+    public synchronized void status(Player player) {
         long last = data.getLong(player.getUniqueId().toString(), 0L);
         long remaining = COOLDOWN_MILLIS - (System.currentTimeMillis() - last);
-        if (remaining <= 0L) {
-            player.sendMessage("§aYour daily reward is ready! Use §e/daily claim§a.");
-        } else {
-            player.sendMessage("§eNext daily reward: §6" + formatDuration(remaining) + "§e.");
-        }
+        if (remaining <= 0L) player.sendMessage("§aYour daily reward is ready! Use §e/daily claim§a.");
+        else player.sendMessage("§eNext daily reward: §6" + formatDuration(remaining) + "§e.");
     }
 
     private static long parseConfiguredReward(String value) {
         try {
-            return new BigDecimal(value).setScale(2, RoundingMode.UNNECESSARY)
-                    .movePointRight(2).longValueExact();
-        } catch (RuntimeException exception) {
-            return -1L;
-        }
+            return new BigDecimal(value).setScale(2, RoundingMode.UNNECESSARY).movePointRight(2).longValueExact();
+        } catch (RuntimeException exception) { return -1L; }
     }
 
     private static String formatDuration(long millis) {
@@ -75,11 +77,11 @@ public final class DailyRewardManager {
         return hours + "h " + minutes + "m " + secs + "s";
     }
 
-    private void save() {
-        try {
-            data.save(file);
-        } catch (IOException exception) {
+    private boolean save() {
+        try { data.save(file); return true; }
+        catch (IOException exception) {
             plugin.getLogger().severe("Could not save daily-rewards.yml: " + exception.getMessage());
+            return false;
         }
     }
 }
