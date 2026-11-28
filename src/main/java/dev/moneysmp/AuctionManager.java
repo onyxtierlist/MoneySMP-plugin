@@ -85,15 +85,26 @@ public final class AuctionManager {
   Player online=Bukkit.getPlayer(seller);if(online!=null)online.sendMessage("§aYour auction #"+id+" sold for $"+EconomyManager.format(price)+".");
  }
  public void expireListings(){
-  long hours=Math.max(1,plugin.getConfig().getLong("auction.duration-hours",48));long cutoff=System.currentTimeMillis()-hours*3_600_000L;
-  ConfigurationSection s=data.getConfigurationSection("listings");if(s==null)return;
-  for(String id:new ArrayList<>(s.getKeys(false))){
-   String p="listings."+id;if(data.getLong(p+".created",System.currentTimeMillis())>cutoff)continue;
-   ItemStack item=data.getItemStack(p+".item");String sellerText=data.getString(p+".seller","");
-   try{Player online=Bukkit.getPlayer(UUID.fromString(sellerText));if(online!=null)returnItem(online,item);else dropAtSavedLocation(p,item);}
-   catch(IllegalArgumentException ex){dropAtSavedLocation(p,item);}
-   data.set(p,null);
-  }save();
+  long cutoff=System.currentTimeMillis()-Math.max(1,plugin.getConfig().getLong("auction.duration-hours",48))*3_600_000L;
+  ConfigurationSection section=data.getConfigurationSection("listings");if(section==null)return;
+  String snapshot=data.saveToString();YamlConfiguration before=new YamlConfiguration();
+  try{before.loadFromString(snapshot);}catch(InvalidConfigurationException ex){plugin.getLogger().severe("Auction snapshot failed: "+ex.getMessage());return;}
+  List<String> expired=new ArrayList<>();
+  for(String id:new ArrayList<>(section.getKeys(false))){
+   String path="listings."+id;if(data.getLong(path+".created",System.currentTimeMillis())>cutoff)continue;
+   String seller=data.getString(path+".seller","");Player online=null;
+   try{online=Bukkit.getPlayer(UUID.fromString(seller));}catch(IllegalArgumentException ignored){}
+   if(online==null&&Bukkit.getWorld(data.getString(path+".world",""))==null)continue;
+   expired.add(id);data.set(path,null);
+  }
+  if(expired.isEmpty())return;
+  if(!save()){restore(snapshot);plugin.getLogger().severe("Expired auction listings retained because saving failed.");return;}
+  for(String id:expired){
+   String path="listings."+id;ItemStack item=before.getItemStack(path+".item");
+   Player online=null;try{online=Bukkit.getPlayer(UUID.fromString(before.getString(path+".seller","")));}catch(IllegalArgumentException ignored){}
+   if(online!=null)returnItem(online,item);
+   else {World world=Bukkit.getWorld(before.getString(path+".world",""));if(world!=null&&item!=null)world.dropItemNaturally(new Location(world,before.getDouble(path+".x"),before.getDouble(path+".y"),before.getDouble(path+".z")),item);}
+  }
  }
  private void dropAtSavedLocation(String path,ItemStack item){
   if(item==null||item.getType().isAir())return;World world=Bukkit.getWorld(data.getString(path+".world",""));

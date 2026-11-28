@@ -25,6 +25,11 @@ public final class FinaleManager {
         this.points = points;
         this.file = new File(plugin.getDataFolder(), "finale.yml");
         this.data = YamlConfiguration.loadConfiguration(file);
+        if(data.getBoolean("active",false)){
+            long end=data.getLong("ends-at",0L),remaining=end-System.currentTimeMillis();
+            if(end>0&&remaining>0){endsAt=end;long token=++generation;endTask=Bukkit.getScheduler().runTaskLater(plugin,()->finish(token,"time limit"),Math.max(1L,(remaining+49L)/50L));Bukkit.broadcastMessage("§6[Finale] §eThe season finale resumed after a server restart.");}
+            else{data.set("active",false);data.set("ends-at",0L);data.set("ended-at",Instant.now().toString());data.set("end-reason","server restart after scheduled end");if(save())Bukkit.getScheduler().runTask(plugin,()->announceResults("time limit"));}
+        }
     }
 
     public synchronized boolean start(long seconds) {
@@ -35,10 +40,12 @@ public final class FinaleManager {
         data.set("active", true);
         data.set("started-at", Instant.now().toString());
         data.set("duration-seconds", seconds);
+        data.set("ends-at", endsAt);
         data.set("starting-standings", points.leaderboard().stream()
                 .map(team -> team + ":" + points.getPoints(team)).toList());
         if (!save()) {
             data.set("active", false);
+            data.set("ends-at", 0L);
             endsAt = 0;
             return false;
         }
@@ -85,10 +92,19 @@ public final class FinaleManager {
     private void finishNow(String reason) {
         endsAt = 0;
         data.set("active", false);
+        data.set("ends-at", 0L);
         data.set("ended-at", Instant.now().toString());
         data.set("end-reason", reason);
-        save();
-        endTask = null;
+        if(!save()){
+            data.set("active",true);data.set("ends-at",System.currentTimeMillis()+5000L);endsAt=data.getLong("ends-at");
+            long token=++generation;endTask=Bukkit.getScheduler().runTaskLater(plugin,()->finish(token,reason),100L);
+            plugin.getLogger().severe("Finale completion could not be saved; retrying.");return;
+        }
+        endTask=null;
+        announceResults(reason);
+    }
+
+    private void announceResults(String reason){
         List<String> standings = points.leaderboard();
         if (standings.isEmpty()) {
             Bukkit.broadcastMessage("§6[Finale] §eThe finale has ended, but no teams are configured.");

@@ -119,15 +119,14 @@ public final class PlayerShopManager {
   UUID owner;
   try{owner=UUID.fromString(shop.getString("owner",""));}catch(IllegalArgumentException ex){buyer.sendMessage("§cThis shop has invalid ownership data.");return;}
   if(owner.equals(buyer.getUniqueId())){buyer.sendMessage("§eYou cannot buy from your own shop.");return;}
-  if(!economy.withdraw(buyer.getUniqueId(),price)){buyer.sendMessage("§cYou need $"+EconomyManager.format(price)+" to buy that.");return;}
-  if(!economy.deposit(owner,price)){
-   economy.deposit(buyer.getUniqueId(),price);
-   buyer.sendMessage("§cThe shop owner cannot receive this payment right now.");
-   return;
+  ItemStack originalStock=stocked.clone();
+  int previousAmount=stocked.getAmount();
+  if(previousAmount<=1)stock.setItem(stockSlot,null);else stocked.setAmount(previousAmount-1);
+  if(!chest.update(true,false)){stock.setItem(stockSlot,originalStock);buyer.sendMessage("§cShop stock update failed; purchase cancelled.");return;}
+  if(!economy.transfer(buyer.getUniqueId(),owner,price)){
+   stock.setItem(stockSlot,originalStock);chest.update(true,false);
+   buyer.sendMessage("§cPayment failed; the item was returned to the shop.");return;
   }
-  stocked.setAmount(stocked.getAmount()-1);
-  if(stocked.getAmount()<=0)stock.setItem(stockSlot,null);
-  chest.update(true,false);
   buyer.getInventory().addItem(purchased);
   Player online=Bukkit.getPlayer(owner);
   if(online!=null)online.sendMessage("§aYour shop sold 1 "+pretty(type)+" for $"+EconomyManager.format(price)+".");

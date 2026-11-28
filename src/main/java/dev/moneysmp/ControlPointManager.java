@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -38,6 +39,7 @@ public final class ControlPointManager {
 
     public synchronized boolean setPoint(String name, Location location) {
         if (name == null || name.isBlank() || location.getWorld() == null) return false;
+        String snapshot = data.saveToString();
         String path = "points." + name.toLowerCase(Locale.ROOT);
         data.set(path + ".name", name);
         data.set(path + ".world", location.getWorld().getName());
@@ -47,7 +49,9 @@ public final class ControlPointManager {
         data.set(path + ".owner", null);
         captureProgress.remove(name.toLowerCase(Locale.ROOT));
         capturingTeam.remove(name.toLowerCase(Locale.ROOT));
-        return save();
+        if (save()) return true;
+        restore(snapshot);
+        return false;
     }
 
     public synchronized List<String> getPointNames() {
@@ -78,51 +82,42 @@ public final class ControlPointManager {
     }
 
     public synchronized void tick() {
-        for (String key : getPointNames()) {
-            Location center = getLocation(key);
-            if (center == null || center.getWorld() == null) continue;
-            Set<String> presentTeams = new HashSet<>();
-            for (Player player : center.getWorld().getPlayers()) {
-                if (player.getLocation().distanceSquared(center) > radius * radius) continue;
-                String team = teams.getTeam(player.getUniqueId());
-                if (team != null) presentTeams.add(team);
+        for(String key:getPointNames()){
+            Location center=getLocation(key);if(center==null)continue;
+            Set<String> present=new HashSet<>();
+            for(Player player:center.getWorld().getPlayers()){
+                if(player.getLocation().distanceSquared(center)>radius*radius)continue;
+                String team=teams.getTeam(player.getUniqueId());if(team!=null)present.add(team);
             }
-
-            if (presentTeams.size() != 1) {
-                captureProgress.remove(key);
-                capturingTeam.remove(key);
-            } else {
-                String team = presentTeams.iterator().next();
-                String owner = getOwner(key);
-                if (!team.equalsIgnoreCase(owner == null ? "" : owner)) {
-                    if (!team.equals(capturingTeam.get(key))) {
-                        capturingTeam.put(key, team);
-                        captureProgress.put(key, 0);
+            if(present.size()!=1){captureProgress.remove(key);capturingTeam.remove(key);}
+            else{
+                String team=present.iterator().next(),owner=getOwner(key);
+                if(!team.equalsIgnoreCase(owner==null?"":owner)){
+                    if(!team.equals(capturingTeam.get(key))){capturingTeam.put(key,team);captureProgress.put(key,0);}
+                    if(captureProgress.merge(key,1,Integer::sum)>=captureSeconds){
+                        String path="points."+key+".owner";data.set(path,team);
+                        if(save()){
+                            captureProgress.remove(key);capturingTeam.remove(key);
+                            Bukkit.broadcastMessage("§6[Control Points] §e"+team+" §fhas captured §b"+data.getString("points."+key+".name",key)+"§f!");
+                        }else{data.set(path,owner);captureProgress.put(key,captureSeconds-1);plugin.getLogger().warning("Control point capture save failed; retrying "+key);}
                     }
-                    int progress = captureProgress.merge(key, 1, Integer::sum);
-                    if (progress >= captureSeconds) {
-                        data.set("points." + key + ".owner", team);
-                        save();
-                        captureProgress.remove(key);
-                        capturingTeam.remove(key);
-                        Bukkit.broadcastMessage("§6[Control Points] §e" + team + " §fhas captured §b" + data.getString("points." + key + ".name", key) + "§f!");
-                    }
-                } else {
-                    captureProgress.remove(key);
-                    capturingTeam.remove(key);
-                }
+                }else{captureProgress.remove(key);capturingTeam.remove(key);}
             }
-
-            String owner = getOwner(key);
-            if (owner != null && rewardCents > 0) {
-                int ticks = rewardTicks.merge(key, 1, Integer::sum);
-                if (ticks >= rewardIntervalSeconds) {
-                    rewardTicks.put(key, 0);
-                    teams.deposit(owner, rewardCents);
-                    Bukkit.broadcastMessage("§6[Control Points] §e" + owner + " §fteam earned $" + EconomyManager.format(rewardCents) + " from " + data.getString("points." + key + ".name", key) + ".");
-                }
-            }
+            String owner=getOwner(key);
+            if(owner!=null&&rewardCents>0){
+                int ticks=rewardTicks.getOrDefault(key,0)+1;
+                if(ticks>=rewardIntervalSeconds){
+                    if(teams.deposit(owner,rewardCents)){
+                        rewardTicks.put(key,0);
+                        Bukkit.broadcastMessage("§6[Control Points] §e"+owner+" §fteam earned $"+EconomyManager.format(rewardCents)+" from "+data.getString("points."+key+".name",key)+".");
+                    }else{rewardTicks.put(key,rewardIntervalSeconds-1);plugin.getLogger().warning("Control point reward save failed; retrying "+key);}
+                }else rewardTicks.put(key,ticks);
+            }else rewardTicks.put(key,0);
         }
+    }
+
+    private void restore(String snapshot){
+        try{data.loadFromString(snapshot);}catch(InvalidConfigurationException ex){plugin.getLogger().severe("Could not restore control point data: "+ex.getMessage());}
     }
 
     private boolean save() {

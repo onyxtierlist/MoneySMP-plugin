@@ -3,6 +3,7 @@ package dev.moneysmp;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -34,12 +35,15 @@ public final class CtfManager {
     public synchronized boolean setLocation(String team, String type, Location location) {
         String canonical = canonicalTeam(team);
         if (canonical == null || location.getWorld() == null || !(type.equalsIgnoreCase("flag") || type.equalsIgnoreCase("base"))) return false;
+        String snapshot=data.saveToString();
         String path = "teams." + canonical + "." + type.toLowerCase(Locale.ROOT);
         data.set(path + ".world", location.getWorld().getName());
         data.set(path + ".x", location.getX());
         data.set(path + ".y", location.getY());
         data.set(path + ".z", location.getZ());
-        return save();
+        if(save())return true;
+        try{data.loadFromString(snapshot);}catch(InvalidConfigurationException ex){plugin.getLogger().severe("Could not restore CTF configuration: "+ex.getMessage());}
+        return false;
     }
 
     public synchronized Location getLocation(String team, String type) {

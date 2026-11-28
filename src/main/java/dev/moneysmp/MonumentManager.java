@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -40,6 +41,7 @@ public final class MonumentManager {
 
     public synchronized boolean set(String name, Location location) {
         if (!validName(name) || location == null || location.getWorld() == null) return false;
+        String snapshot = data.saveToString();
         String key = key(name);
         String path = "monuments." + key;
         data.set(path + ".name", name);
@@ -51,16 +53,18 @@ public final class MonumentManager {
         captureTicks.remove(key);
         capturingTeams.remove(key);
         rewardTicks.remove(key);
-        return save();
+        if(save())return true;
+        restore(snapshot);
+        return false;
     }
 
     public synchronized boolean remove(String name) {
         if (!exists(name)) return false;
-        data.set("monuments." + key(name), null);
-        captureTicks.remove(key(name));
-        capturingTeams.remove(key(name));
-        rewardTicks.remove(key(name));
-        return save();
+        String snapshot=data.saveToString();
+        data.set("monuments."+key(name),null);
+        if(!save()){restore(snapshot);return false;}
+        captureTicks.remove(key(name));capturingTeams.remove(key(name));rewardTicks.remove(key(name));
+        return true;
     }
 
     public synchronized List<String> names() {
@@ -156,6 +160,8 @@ public final class MonumentManager {
     private String key(String name) {
         return name.toLowerCase(Locale.ROOT);
     }
+
+    private void restore(String snapshot){try{data.loadFromString(snapshot);}catch(InvalidConfigurationException ex){plugin.getLogger().severe("Could not restore monument data: "+ex.getMessage());}}
 
     private boolean save() {
         try {
