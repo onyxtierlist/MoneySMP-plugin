@@ -12,7 +12,7 @@ A Paper 1.21.11 plugin inspired by Money SMP. Requires Java 21.
 5. **Player chest shops** — `/pshop create <price>` while looking at a chest.
 6. **Shop management** — `/pshop price <price>`, `remove`, `list`.
 7. **Auction house** — `/ah`, `/ah sell <price> [amount]`, `/ah mine`, `/ah cancel <id>`.
-8. **Player trading** — `/trade <player>`, `accept`, `offer`, `confirm`, `cancel`.
+8. **Player trading** — `/trade <player>`, `accept`, `offer`, `money <amount>`, `confirm`, `cancel`. Item stacks and money can be combined in one trade; funds transfer only after both players confirm.
 9. **Auction management** — configurable listing caps and expiry.
 10. **Daily rewards** — `/daily claim`, `/daily status`.
 11. **Jobs** — `/job join <miner|farmer|hunter|fisher>`, `/job leave`, `/job info`.

@@ -45,7 +45,7 @@ public final class MoneySMP extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new AuctionListener(auctions), this);
         getServer().getScheduler().runTaskTimer(this, auctions::expireListings, 1200L, 1200L);
 
-        TradeManager trades = new TradeManager();
+        TradeManager trades = new TradeManager(economyManager);
         TradeCommand trade = new TradeCommand(trades);
         if (getCommand("trade") == null) { disableForMissingCommand("trade"); return; }
         getCommand("trade").setExecutor(trade);

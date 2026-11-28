@@ -34,8 +34,7 @@ public final class EconomyManager {
     public synchronized void initialize(Player player) { ensureAccount(player.getUniqueId()); }
 
     public synchronized long getBalanceCents(UUID uuid) {
-        ensureAccount(uuid);
-        return Math.max(0L, data.getLong(uuid.toString(), startingBalanceCents));
+        return ensureAccount(uuid) ? Math.max(0L, data.getLong(uuid.toString(), startingBalanceCents)) : 0L;
     }
 
     public synchronized Map<UUID, Long> getKnownBalances() {
@@ -48,8 +47,13 @@ public final class EconomyManager {
     }
 
     public synchronized boolean setBalance(UUID uuid, long amountCents) {
-        if (amountCents < 0) return false;
-        ensureAccount(uuid); data.set(uuid.toString(), amountCents); save(); return true;
+        if (amountCents < 0 || !ensureAccount(uuid)) return false;
+        String path = uuid.toString();
+        long previous = data.getLong(path, startingBalanceCents);
+        data.set(path, amountCents);
+        if (save()) return true;
+        data.set(path, previous);
+        return false;
     }
 
     public synchronized void setRewardMultiplier(int multiplier) {
@@ -63,39 +67,57 @@ public final class EconomyManager {
     }
 
     public synchronized boolean deposit(UUID uuid, long amountCents) {
-        if (amountCents <= 0) return false;
-        long current = getBalanceCents(uuid);
+        if (amountCents <= 0 || !ensureAccount(uuid)) return false;
+        String path = uuid.toString();
+        long current = Math.max(0L, data.getLong(path, startingBalanceCents));
         if (current > Long.MAX_VALUE - amountCents) return false;
-        data.set(uuid.toString(), current + amountCents); save(); return true;
+        data.set(path, current + amountCents);
+        if (save()) return true;
+        data.set(path, current);
+        return false;
     }
 
     public synchronized boolean withdraw(UUID uuid, long amountCents) {
-        if (amountCents <= 0) return false;
-        long current = getBalanceCents(uuid);
+        if (amountCents <= 0 || !ensureAccount(uuid)) return false;
+        String path = uuid.toString();
+        long current = Math.max(0L, data.getLong(path, startingBalanceCents));
         if (current < amountCents) return false;
-        data.set(uuid.toString(), current - amountCents); save(); return true;
+        data.set(path, current - amountCents);
+        if (save()) return true;
+        data.set(path, current);
+        return false;
     }
 
     public synchronized boolean transfer(UUID sender, UUID recipient, long amountCents) {
-        if (amountCents <= 0 || sender.equals(recipient)) return false;
-        ensureAccount(sender); ensureAccount(recipient);
+        if (amountCents <= 0 || sender.equals(recipient)
+                || !ensureAccount(sender) || !ensureAccount(recipient)) return false;
         String senderPath = sender.toString(), recipientPath = recipient.toString();
         long senderBalance = Math.max(0L, data.getLong(senderPath, startingBalanceCents));
         long recipientBalance = Math.max(0L, data.getLong(recipientPath, startingBalanceCents));
         if (senderBalance < amountCents || recipientBalance > Long.MAX_VALUE - amountCents) return false;
         data.set(senderPath, senderBalance - amountCents);
         data.set(recipientPath, recipientBalance + amountCents);
-        save(); return true;
+        if (save()) return true;
+        data.set(senderPath, senderBalance);
+        data.set(recipientPath, recipientBalance);
+        return false;
     }
 
-    private void ensureAccount(UUID uuid) {
+    private boolean ensureAccount(UUID uuid) {
         String path = uuid.toString();
-        if (!data.contains(path)) { data.set(path, startingBalanceCents); save(); }
+        if (data.contains(path)) return true;
+        data.set(path, startingBalanceCents);
+        if (save()) return true;
+        data.set(path, null);
+        return false;
     }
 
-    public synchronized void save() {
-        try { data.save(file); }
-        catch (IOException exception) { plugin.getLogger().severe("Could not save balances.yml: " + exception.getMessage()); }
+    public synchronized boolean save() {
+        try { data.save(file); return true; }
+        catch (IOException exception) {
+            plugin.getLogger().severe("Could not save balances.yml: " + exception.getMessage());
+            return false;
+        }
     }
 
     private static long toCents(BigDecimal amount) {
