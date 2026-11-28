@@ -85,12 +85,12 @@ public final class TradeManager {
             return;
         }
         ItemStack copy = hand.clone();
-        player.getInventory().setItemInMainHand(null);
         if (isA) session.offerA = copy;
         else session.offerB = copy;
         session.confirmA = false;
         session.confirmB = false;
-        notify(session, "§e" + player.getName() + " added an item offer. Both players must confirm again.");
+        notify(session, "§e" + player.getName() + " offered " + copy.getAmount() + "x " + copy.getType().name()
+                + ". The item stays in their inventory until both players confirm.");
     }
 
     public void offerMoney(Player player, long amountCents) {
@@ -153,17 +153,10 @@ public final class TradeManager {
         requests.values().removeIf(request -> request.sender().equals(player.getUniqueId()));
         Session session = sessions.get(player.getUniqueId());
         if (session == null) return;
-        boolean isA = player.getUniqueId().equals(session.a);
-        ItemStack own = isA ? session.offerA : session.offerB;
-        ItemStack partnerOffer = isA ? session.offerB : session.offerA;
-        UUID partnerId = isA ? session.b : session.a;
+        UUID partnerId = player.getUniqueId().equals(session.a) ? session.b : session.a;
         Player partner = Bukkit.getPlayer(partnerId);
         remove(session);
-        giveOrDrop(player, own);
-        if (partner != null) {
-            giveOrDrop(partner, partnerOffer);
-            partner.sendMessage("§cTrade cancelled because a player disconnected.");
-        }
+        if (partner != null) partner.sendMessage("§cTrade cancelled because a player disconnected.");
     }
 
     private void complete(Session session) {
@@ -180,10 +173,26 @@ public final class TradeManager {
             cancelSession(session, "§cTrade cancelled because the money offer was invalid.");
             return;
         }
+        if (!hasExactOffer(a, session.offerA) || !hasExactOffer(b, session.offerB)) {
+            cancelSession(session, "§cTrade cancelled because an offered item is no longer in its owner's inventory.");
+            return;
+        }
+        if (!removeExactOffer(a, session.offerA)) {
+            cancelSession(session, "§cTrade cancelled because an offered item could not be reserved.");
+            return;
+        }
+        if (!removeExactOffer(b, session.offerB)) {
+            giveOrDrop(a, session.offerA);
+            cancelSession(session, "§cTrade cancelled because an offered item could not be reserved.");
+            return;
+        }
+
         boolean moneyMoved = true;
         if (net > 0) moneyMoved = economy.transfer(session.a, session.b, net);
         else if (net < 0) moneyMoved = economy.transfer(session.b, session.a, -net);
         if (!moneyMoved) {
+            giveOrDrop(a, session.offerA);
+            giveOrDrop(b, session.offerB);
             cancelSession(session, "§cTrade cancelled because the money transfer could not be completed.");
             return;
         }
@@ -204,14 +213,39 @@ public final class TradeManager {
         Player a = Bukkit.getPlayer(session.a);
         Player b = Bukkit.getPlayer(session.b);
         remove(session);
-        if (a != null) {
-            giveOrDrop(a, session.offerA);
-            a.sendMessage(message);
+        if (a != null) a.sendMessage(message);
+        if (b != null) b.sendMessage(message);
+    }
+
+    private boolean hasExactOffer(Player player, ItemStack offered) {
+        if (offered == null) return true;
+        int available = 0;
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack != null && stack.isSimilar(offered)) {
+                available += stack.getAmount();
+                if (available >= offered.getAmount()) return true;
+            }
         }
-        if (b != null) {
-            giveOrDrop(b, session.offerB);
-            b.sendMessage(message);
+        return false;
+    }
+
+    private boolean removeExactOffer(Player player, ItemStack offered) {
+        if (offered == null) return true;
+        if (!hasExactOffer(player, offered)) return false;
+        ItemStack[] contents = player.getInventory().getStorageContents();
+        int remaining = offered.getAmount();
+        for (int slot = 0; slot < contents.length && remaining > 0; slot++) {
+            ItemStack stack = contents[slot];
+            if (stack == null || !stack.isSimilar(offered)) continue;
+            int taken = Math.min(remaining, stack.getAmount());
+            int left = stack.getAmount() - taken;
+            if (left <= 0) contents[slot] = null;
+            else stack.setAmount(left);
+            remaining -= taken;
         }
+        if (remaining > 0) return false;
+        player.getInventory().setStorageContents(contents);
+        return true;
     }
 
     private void giveOrDrop(Player player, ItemStack item) {
