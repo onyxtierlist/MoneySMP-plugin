@@ -4,6 +4,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,8 +20,21 @@ jobs:
           cache: maven
       - name: Build plugin
         run: mvn --batch-mode --no-transfer-progress clean package
+      - name: Verify plugin JAR exists
+        shell: bash
+        run: |
+          shopt -s nullglob
+          jars=(target/money-smp-*.jar)
+          if (( ${#jars[@]} != 1 )); then
+            echo "Expected exactly one plugin JAR, found ${#jars[@]}"
+            printf '%s\n' "${jars[@]}"
+            exit 1
+          fi
+          echo "Found plugin JAR: ${jars[0]}"
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: MoneySMP-1.2.0
-          path: target/money-smp-1.2.0.jar
+          name: MoneySMP-plugin
+          path: target/money-smp-*.jar
+          if-no-files-found: error
+          retention-days: 14
